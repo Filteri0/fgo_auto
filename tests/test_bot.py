@@ -317,6 +317,7 @@ def test_card_select_tops_up_if_still_there(monkeypatch, tmp_path):
 
 
 # ---------- 戰鬥腳本流程 ----------
+import battle  # noqa: E402
 from battle import parse_script  # noqa: E402
 
 SCRIPT = parse_script({"1": ["s2-1", "s1-3", "m1", "np2"], "2": ["s3-1", "s2-3", "np3"]})
@@ -327,7 +328,7 @@ class Skills:
     def __init__(self, cooling=()):
         self.cooling = set(cooling)
 
-    def __call__(self, img, s, i):
+    def __call__(self, img, s, i, base=None):
         return (s, i) not in self.cooling
 
 
@@ -535,3 +536,31 @@ def test_quest_select_waits_without_tapping():
         bot.step()
         clock.t += 200
     assert d.taps == []
+
+
+def test_dark_icon_skill_not_skipped(monkeypatch):
+    """圖示本身偏暗的技能（可用時亮度也低於固定門檻）不能被當成冷卻跳過；施放後變暗要認得出來。"""
+    v = {(s, i): 200.0 for s in (1, 2, 3) for i in (1, 2, 3)}
+    v[2, 2] = 120.0                            # 朋友隊伍裡那種偏暗的技能圖示
+    monkeypatch.setattr("battle.skill_v", lambda img, s, i: v[s, i])
+    monkeypatch.setattr("battle.np_ready", lambda img, s: True)
+    bot, d, clock = make("battle_command_w1", script=parse_script({"1": ["s2-2", "s2-1", "np2"]}))
+
+    act(bot, d, clock)
+    assert d.taps[-1] == battle.SKILL_POS[2][2]  # 沒有被當成冷卻跳過
+    v[2, 2] = 60.0; clock.t += 2               # 施放後約一半亮
+    act(bot, d, clock)
+    assert d.taps[-1] == battle.SKILL_POS[2][1]  # 確認施放完，接著下一個技能
+
+
+def test_dark_icon_on_cooldown_still_skipped(monkeypatch):
+    """本場看過它亮的樣子（120），現在只剩一半亮 = 冷卻中，照樣跳過。"""
+    v = {(s, i): 200.0 for s in (1, 2, 3) for i in (1, 2, 3)}
+    v[2, 2] = 60.0
+    monkeypatch.setattr("battle.skill_v", lambda img, s, i: v[s, i])
+    monkeypatch.setattr("battle.np_ready", lambda img, s: True)
+    bot, d, clock = make("battle_command_w1", script=parse_script({"1": ["s2-2", "s2-3"]}))
+    bot.skill_base[2, 2] = 120.0
+    act(bot, d, clock)
+    assert d.taps[-1] == battle.SKILL_POS[2][3]
+    assert battle.SKILL_POS[2][2] not in d.taps

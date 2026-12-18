@@ -134,6 +134,8 @@ class Bot:
         self.np_seen: set[int] = set()          # 這回合任何一張就緒截圖看到 NP 滿的人
         self.np_frames = 0                      # 這回合看過幾張就緒截圖
         self.ui_ready_streak = 0
+        self.skill_base: dict[tuple[int, int], float] = {}  # 每個技能位置本場看過最亮的亮度
+        self.master_base: dict[int, float] = {}
         self._reset_cards()
 
     def _reset_cards(self):
@@ -366,6 +368,10 @@ class Bot:
         # NP 滿的箭頭會閃爍，單張可能拍到暗的瞬間：同一回合 NP 只增不減，任一張看到滿就算
         self.np_seen.update(s for s in (1, 2, 3) if battle.np_ready(self.img, s))
         self.np_frames += 1
+        for s in (1, 2, 3):
+            for i in (1, 2, 3):
+                v = battle.skill_v(self.img, s, i)
+                self.skill_base[s, i] = max(v, self.skill_base.get((s, i), 0.0))
         if self.ui_ready_streak < UI_READY_FRAMES:
             return False
 
@@ -403,7 +409,7 @@ class Bot:
         while self.queue:
             a = self.queue.pop(0)
             if a.kind == "skill":
-                if not battle.skill_ready(self.img, a.servant, a.index):
+                if not self._skill_ready(a):
                     self.log(f"{a} 冷卻中，跳過")
                     continue
                 self._start(a)
@@ -415,6 +421,9 @@ class Bot:
         self.scripted_waves.add(wave)
         self.turn_np = [a.servant for a in self.cfg.script[wave] if a.kind == "np"]
         return None
+
+    def _skill_ready(self, a: Action) -> bool:
+        return battle.skill_ready(self.img, a.servant, a.index, self.skill_base.get((a.servant, a.index)))
 
     def _start(self, a: Action):
         self.pending, self.pending_time, self.pending_tries, self.master_tapped = a, self.clock(), 1, False
@@ -436,14 +445,16 @@ class Bot:
         """確認上一個動作生效了沒。回傳 None = 已完成（或放棄）；False = 還在等；True = 這輪點了東西。"""
         a = self.pending
         if a.kind == "skill":
-            if not battle.skill_ready(self.img, a.servant, a.index):
+            if not self._skill_ready(a):
                 self.pending = None  # UI 完整時圖示變暗 = 已施放
                 return None
             return self._retry_or_give_up(SKILL_POS[a.servant][a.index])
 
         # 御主技能
         if battle.master_menu_open(self.img):
-            if self.master_tapped or not battle.master_skill_ready(self.img, a.index):
+            for i in (1, 2, 3):
+                self.master_base[i] = max(battle.master_skill_v(self.img, i), self.master_base.get(i, 0.0))
+            if self.master_tapped or not battle.master_skill_ready(self.img, a.index, self.master_base.get(a.index)):
                 self.log(f"{a} 沒有反應（可能冷卻中），關閉選單跳過")
                 self.d.tap(*MASTER_BTN)
                 self.pending = None

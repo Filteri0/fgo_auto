@@ -28,7 +28,8 @@ NP_CARD_POS = {1: (430, 200), 2: (645, 200), 3: (860, 200)}    # 選卡畫面上
 CARD_POS = [(130, 500), (385, 500), (640, 500), (900, 500), (1155, 500)]
 NP_ARROW_X = {1: 293, 2: 611, 3: 929}  # NP 條右端「>>」，NP >= 100% 時會變亮白
 
-SKILL_READY_V = 150   # 技能圖示亮度：可用 187~240，冷卻 93~108
+SKILL_READY_V = 150   # 技能圖示亮度：可用 187~240，冷卻 93~108（以上是這組隊伍的實測）
+SKILL_READY_RATIO = 0.75  # 冷卻中的圖示約是可用時的一半亮；比本場最亮時暗不到 25% 就算可用
 NP_READY_GRAY = 95    # 「>>」平均亮度（戰鬥指令畫面）：未滿 <= 81，滿 113
 
 
@@ -95,16 +96,30 @@ def card_area_signature(img) -> np.ndarray:
     return cv2.resize(gray, (160, 32), interpolation=cv2.INTER_AREA).astype(np.int16)
 
 
-def skill_ready(img, servant: int, index: int) -> bool:
-    x, y = SKILL_POS[servant][index]
-    v = cv2.cvtColor(img[y - 25:y + 25, x - 25:x + 25], cv2.COLOR_BGR2HSV)[..., 2]
-    return float(v.mean()) > SKILL_READY_V
+def _icon_v(img, pos) -> float:
+    x, y = pos
+    return float(cv2.cvtColor(img[y - 25:y + 25, x - 25:x + 25], cv2.COLOR_BGR2HSV)[..., 2].mean())
 
 
-def master_skill_ready(img, index: int) -> bool:
-    x, y = MASTER_SKILL_POS[index]
-    v = cv2.cvtColor(img[y - 25:y + 25, x - 25:x + 25], cv2.COLOR_BGR2HSV)[..., 2]
-    return float(v.mean()) > SKILL_READY_V
+def skill_v(img, servant: int, index: int) -> float:
+    return _icon_v(img, SKILL_POS[servant][index])
+
+
+def master_skill_v(img, index: int) -> float:
+    return _icon_v(img, MASTER_SKILL_POS[index])
+
+
+def _ready(v: float, base: float | None) -> bool:
+    # 圖示本身就偏暗的技能，可用時也可能低於固定門檻：改跟這個位置本場看過最亮的樣子比
+    return v > SKILL_READY_V or (base is not None and v >= base * SKILL_READY_RATIO)
+
+
+def skill_ready(img, servant: int, index: int, base: float | None = None) -> bool:
+    return _ready(skill_v(img, servant, index), base)
+
+
+def master_skill_ready(img, index: int, base: float | None = None) -> bool:
+    return _ready(master_skill_v(img, index), base)
 
 
 def master_menu_open(img) -> bool:

@@ -6,7 +6,7 @@ import sys
 
 from PySide6.QtCore import QSettings, Qt, QTimer
 from PySide6.QtGui import QFont, QIcon, QPixmap
-from PySide6.QtWidgets import (QApplication, QButtonGroup, QComboBox, QFrame, QGridLayout, QGroupBox, QHBoxLayout,
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QComboBox, QFileDialog, QFrame, QGridLayout, QGroupBox, QHBoxLayout,
                                QInputDialog, QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox, QPushButton,
                                QStackedWidget, QVBoxLayout, QWidget)
 
@@ -28,7 +28,7 @@ PAGES = [("farm", "周回", "repeat"), ("support", "助戰", "users"), ("script"
 class SettingsPage(QWidget):
     """④ 設定：模擬器連線、資料夾。"""
 
-    def __init__(self, serial: str):
+    def __init__(self, serial: str, adb_path: str = ""):
         super().__init__()
         root = QVBoxLayout(self)
         root.setContentsMargins(14, 14, 14, 14)  # 跟其他頁對齊
@@ -49,8 +49,27 @@ class SettingsPage(QWidget):
         hint = QLabel("MuMu 預設是 127.0.0.1:16384。解析度要設成 1280×720。")
         hint.setObjectName("muted")
         gl.addWidget(hint, 1, 0, 1, 4)
+
+        gl.addWidget(QLabel("ADB 程式"), 2, 0)
+        self.adb_path = QLineEdit(adb_path)
+        self.adb_path.setPlaceholderText("自動尋找（PATH 或 MuMu 安裝資料夾）")
+        gl.addWidget(self.adb_path, 2, 1)
+        adb_btns = QHBoxLayout()
+        self.adb_browse = QPushButton("瀏覽…")
+        self.adb_auto = QPushButton("改回自動尋找")
+        self.adb_auto.setObjectName("flat")
+        adb_btns.addWidget(self.adb_browse)
+        adb_btns.addWidget(self.adb_auto)
+        adb_btns.addStretch(1)
+        gl.addLayout(adb_btns, 2, 2, 1, 2)
+        self.adb_found = QLabel("")
+        self.adb_found.setObjectName("muted")
+        self.adb_found.setWordWrap(True)
+        gl.addWidget(self.adb_found, 3, 0, 1, 4)
+
         self.result = QLabel("")
-        gl.addWidget(self.result, 2, 0, 1, 4)
+        self.result.setWordWrap(True)
+        gl.addWidget(self.result, 4, 0, 1, 4)
         root.addWidget(g)
 
         g2 = QGroupBox("資料夾")
@@ -65,8 +84,40 @@ class SettingsPage(QWidget):
         root.addWidget(g2)
         root.addStretch(1)
 
+        self.adb_browse.clicked.connect(self._browse_adb)
+        self.adb_auto.clicked.connect(lambda: self._set_adb(""))
+        self.adb_path.editingFinished.connect(lambda: self._set_adb(self.adb_path.text()))
+        self.on_adb_changed = None  # MainWindow 設定：存進設定檔
+        self.refresh_adb()
         self.logs_btn.clicked.connect(lambda: _open_folder(ROOT / "logs"))
         self.prof_btn.clicked.connect(lambda: _open_folder(profile_store.PROFILES_DIR))
+
+
+    def _browse_adb(self):
+        start = os.path.dirname(self.adb_path.text()) or os.environ.get("ProgramFiles", "C:\\")
+        path, _ = QFileDialog.getOpenFileName(self, "選擇 adb.exe（在 MuMu 安裝資料夾裡）", start, "adb (adb.exe);;所有檔案 (*)")
+        if path:
+            self._set_adb(path)
+
+    def _set_adb(self, path: str):
+        import device
+        path = path.strip()
+        self.adb_path.setText(path)
+        device.set_adb_path(path)
+        if self.on_adb_changed:
+            self.on_adb_changed(path)
+        self.refresh_adb()
+
+    def refresh_adb(self):
+        """顯示目前實際會用哪個 adb.exe，找不到就顯示怎麼辦。"""
+        import device
+        try:
+            found = device.find_adb()
+        except device.AdbNotFound as e:
+            self.adb_found.setText(f"<span style='color:{theme.RED}'>{e}</span>")
+        else:
+            how = "手動指定" if self.adb_path.text().strip() else "自動找到"
+            self.adb_found.setText(f"{how}：{found}")
 
 
 def _open_folder(path):
@@ -166,7 +217,11 @@ class MainWindow(QMainWindow):
 
         self.stack = QStackedWidget()
         self.farm = FarmTab()
-        self.settings_page = SettingsPage(self.settings.value("serial", "127.0.0.1:16384"))
+        import device
+        adb_path = str(self.settings.value("adb_path", "") or "")
+        device.set_adb_path(adb_path)  # 要在設定頁顯示「目前用哪個 adb」之前設定
+        self.settings_page = SettingsPage(self.settings.value("serial", "127.0.0.1:16384"), adb_path)
+        self.settings_page.on_adb_changed = lambda p: self.settings.setValue("adb_path", p)
         self.serial = self.settings_page.serial
         self.conn_btn = self.settings_page.conn_btn
         self.support = SupportTab(lambda: self.serial.text().strip())
@@ -344,8 +399,10 @@ class MainWindow(QMainWindow):
             img = Device(self.serial.text().strip()).screenshot()
             state = detect_state(img)
         except Exception as e:
+            from device import AdbError
             self._set_conn("bad")
-            self.settings_page.result.setText(f"<span style='color:{theme.RED}'>連不上模擬器：{e}</span>")
+            msg = str(e) if isinstance(e, AdbError) else f"連不上模擬器：{type(e).__name__}: {e}"
+            self.settings_page.result.setText(f"<span style='color:{theme.RED}'>{msg}</span>")
         else:
             label = STATE_ZH.get(state, state)
             self._set_conn("ok", f"已連線 · {label}")

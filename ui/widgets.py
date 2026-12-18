@@ -161,7 +161,11 @@ class BotRunner(QObject):
             self.bot = Bot(dev, config, logger=self._emit)
             self.bot.run()
         except Exception as e:  # 不讓背景執行緒的錯誤默默消失
-            self._emit(f"錯誤：{type(e).__name__}: {e}")
+            from device import AdbError
+            if isinstance(e, AdbError):  # 給人看的訊息（找不到 adb、模擬器沒開…）
+                self._emit(f"錯誤：{e}")
+            else:
+                self._emit(f"錯誤：{type(e).__name__}: {e}")
         finally:
             self.finished.emit()
 

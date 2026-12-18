@@ -21,6 +21,7 @@ def main():
     p.add_argument("--apples", help=f"覆蓋可以吃的果實與順序，逗號分隔：{','.join(APPLES)}")
     p.add_argument("--max-apples", type=int, help="覆蓋最多吃幾顆果實")
     p.add_argument("--serial", default="127.0.0.1:16384", help="ADB 裝置位址")
+    p.add_argument("--adb", default="", help="adb.exe 的完整路徑（不給 = 自動從 PATH 或 MuMu 安裝資料夾找）")
     args = p.parse_args()
 
     if not profile_dir(DEFAULT_PROFILE).exists():
@@ -39,9 +40,14 @@ def main():
         prof.max_apples = args.max_apples
     print(f"設定組：{prof.name}　助戰條件：{prof.support.describe()}")
 
-    from device import Device  # 放這裡：只看 --help / --list 時不用連模擬器
+    import device  # 放這裡：只看 --help / --list 時不用連模擬器
 
-    Bot(Device(args.serial), prof.to_config()).run()
+    device.set_adb_path(args.adb)
+    try:
+        dev = device.Device(args.serial)
+    except device.AdbError as e:
+        raise SystemExit(f"錯誤：{e}")
+    Bot(dev, prof.to_config()).run()
 
 
 if __name__ == "__main__":

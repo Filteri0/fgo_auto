@@ -140,3 +140,14 @@ def test_ico_file_has_all_sizes():
         r.jumpToImage(i)
         widths.append(r.read().width())
     assert widths == [16, 20, 24, 32, 40, 48, 64, 128, 256]
+
+
+# ---------- 設定頁：ADB 程式 ----------
+def test_settings_shows_adb_and_reports_missing_override(win, tmp_path):
+    import device
+    page = win.settings_page
+    page._set_adb(str(tmp_path / "nope" / "adb.exe"))
+    assert "不存在" in page.adb_found.text()
+    page._set_adb("")                     # 改回自動尋找
+    assert device._adb_override == ""
+    assert win.settings.value("adb_path") == ""

@@ -7,8 +7,9 @@ FGO 自動周回小工具：同一關無限周回、自動吃蘋果、依條件�
 
 - **MuMu 模擬器**，解析度設成 **1280×720**
 - [uv](https://docs.astral.sh/uv/)（Python 套件管理工具，會自動裝好需要的 Python 版本）
-- `adb` 要能在命令列直接執行：把 MuMu 安裝資料夾裡含 `adb.exe` 的資料夾加進 PATH
-  （例如 `C:\Program Files\Netease\MuMuPlayer\nx_device\15.0\shell`，版本號可能不同）
+- `adb` 不用另外設定：程式會自動從 PATH 或 MuMu 的安裝資料夾找。
+  找不到的話，到「設定」頁的「ADB 程式」按「瀏覽…」，選 MuMu 安裝資料夾裡的 `adb.exe`
+  （例如 `C:\Program Files\Netease\MuMuPlayer\nx_device\15.0\shell\adb.exe`，版本號可能不同）
 
 遊戲內設定：
 
